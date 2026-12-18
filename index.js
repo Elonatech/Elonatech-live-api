@@ -16,6 +16,7 @@ const metaTagsMiddleware = require("./middleware/metaTagsMiddleware");
 
 const adminRoutes = require("./routes/adminRoute");
 const blogRoutes = require("./routes/blogRoute");
+const trashRoutes = require("./routes/trashRoute");
 const productRoutes = require("./routes/productRoute");
 const jobRoutes = require("./routes/jobRoute");
 const orderRoutes = require("./routes/orderRoute");
@@ -147,6 +148,7 @@ app.get("/og/:id", async (req, res) => {
 // 6️⃣ API Routes
 // --------------------------------------
 app.use("/api/v1/blog", blogRoutes);
+app.use("/api/v1/trash", trashRoutes);
 app.use("/api/v1/product", productRoutes);
 app.use("/api/v1/jobs", jobRoutes);
 app.use("/api/v1/orders", orderRoutes);
@@ -194,7 +196,8 @@ app.use((err, req, res, next) => {
 
 
 if (require.main === module) {
-  connectMongodb().then(() => {
+  connectMongodb().then(async () => {
+    await require("./lib/trashCleanup").startTrashCleanup();
     app.listen(PORT, () => logger.info(`🚀 Server running on port ${PORT}`));
     pingServer();
   });

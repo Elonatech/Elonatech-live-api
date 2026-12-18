@@ -20,6 +20,7 @@ const makeExcerpt = (html, maxLength = 150) => {
 // Query filter for what public-facing endpoints should return —
 // hides drafts and future-scheduled posts.
 const visibleToPublic = () => ({
+  deletedAt: null,
   status: { $in: ["scheduled", "published"] },
   publishAt: { $lte: new Date() },
 });
@@ -32,7 +33,7 @@ const visibleToPublic = () => ({
 // admin routes (self-healing on read) so no separate cron/scheduler is needed.
 const settleDuePosts = () =>
   Blog.updateMany(
-    { status: "scheduled", publishAt: { $lte: new Date() } },
+    { status: "scheduled", deletedAt: null, publishAt: { $lte: new Date() } },
     { $set: { status: "published" } }
   );
 
@@ -114,7 +115,7 @@ const createBlog = async (req, res) => {
 const getBlogsAdmin = async (req, res) => {
   try {
     await settleDuePosts();
-    const blogs = await Blog.find().sort({ publishAt: -1 }).lean();
+    const blogs = await Blog.find({ deletedAt: null }).sort({ publishAt: -1 }).lean();
     return res.status(200).json({ success: true, count: blogs.length, blogs });
   } catch (error) {
     logger.error("Get blogs (admin) error", { error });
@@ -346,7 +347,7 @@ const updateBlogId = async (req, res) => {
     logger.info("REQ FILE:", { file: req.file });
 
     let blog = await Blog.findById(req.params.id);
-    if (!blog) {
+    if (!blog || blog.deletedAt) {
       return res.status(404).json({ success: false, message: "Blog not found" });
     }
 
@@ -407,26 +408,10 @@ const updateBlogId = async (req, res) => {
   }
 };
 
-const deleteBlogId = async (req, res) => {
-  try {
-    const blog = await Blog.findById(req.params.id)
-    if (!blog) {
-      return res.status(404).json({ message: "Blog not found" })
-    }
-
-    const title = blog.title;
-    await cloudinary.uploader.destroy(blog.cloudinary_id)
-    await blog.deleteOne()
-    await clearCache("/api/v1/blog");
-    await clearCache(`/api/v1/blog/${req.params.id}`);
-    await logAudit({ action: "DELETE_BLOG", performedBy: { id: req.user.id, name: req.user.name, email: req.user.email }, details: `Deleted blog: "${title}"` });
-    return res.status(200).json({ message: "Blog Successfully Deleted" });
-  } catch (error) {
-    logger.error("Delete blog error", { error });
-    return res.status(500).json({ message: "Server Error" });
-
-  }
-}
+const deleteBlogId = (req, res) => {
+  req.params.type = "blogs";
+  return require("./trashController").move(req, res);
+};
 
 module.exports = {
   createBlog,

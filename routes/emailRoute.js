@@ -148,6 +148,7 @@ const formLimiter = rateLimit({
 router.use(formLimiter);
 
 router.post("/job", upload.single("file"), email.jobEmail);
+router.post("/etmpdp-job", upload.single("file"), email.etmpdpJobEmail);
 router.post("/quote", email.quoteEmail);
 router.post("/consult", email.consultEmail);
 router.post("/contact", email.contactEmail);

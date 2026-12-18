@@ -14,6 +14,10 @@ const etmpdpApplicationSchema = new mongoose.Schema(
       required: true,
     },
 
+    // Optional for applications submitted directly from the programme pages.
+    job: { type: mongoose.Schema.Types.ObjectId, ref: "Job" },
+    jobTitle: { type: String },
+
     // Common fields (both forms)
     fullName: { type: String, required: true },
     email: { type: String, required: true },
@@ -21,7 +25,18 @@ const etmpdpApplicationSchema = new mongoose.Schema(
     location: { type: String, required: true },
     qualification: { type: String },
     statement: { type: String },
-
+    graduateStatus: {
+      type: String,
+      required: function () {
+        return this.program === "Core";
+      },
+    },
+    attendanceAvailability: { type: String, enum: ["Available", "Constraints"] },
+    attendanceConstraints: { type: String, maxlength: 1000 },
+    attendanceDays: { type: String, maxlength: 200 },
+    attendanceLocation: { type: String, maxlength: 200 },
+    approvedArrangement: { type: String, enum: ["On-site", "Hybrid", "Remote"] },
+    specializationReviewed: { type: Boolean, default: false },
     // Interest in the optional Residential Experience (both forms).
     // "" when the applicant left it unanswered.
     residentialInterest: { type: String, default: "" },

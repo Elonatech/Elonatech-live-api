@@ -21,6 +21,8 @@ const createJobSchema = z.object({
     .min(1, "Number of openings must be at least 1")
     .optional(),
 
+  applicationFormType: z.enum(["Normal", "Etmpdp"]).optional(),
+
   employmentType: z.enum(JOB_EMPLOYMENTTYPE, { errorMap: () => ({ message: `Employment type must be one of: ${JOB_EMPLOYMENTTYPE.join(", ")}` }) }).optional(),
 
   workplaceType: z.enum(JOB_WORKPLACETYPE, { errorMap: () => ({ message: `Workplace type must be one of: ${JOB_WORKPLACETYPE.join(", ")}` }) }).optional(),

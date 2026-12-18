@@ -3,6 +3,8 @@ const slugify = require("slugify");
 
 const blogSchema = new mongoose.Schema(
   {
+    deletedAt: { type: Date, default: null, index: true },
+    trashExpiresAt: { type: Date },
     title: {
       type: String,
       required: true

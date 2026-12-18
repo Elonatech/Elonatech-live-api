@@ -311,8 +311,11 @@ const jobEmail = async (req, res) => {
     try {
       const job = await Job.findById(jobId);
       // A Draft is not published, so nobody can apply to it (same answer as a job that does not exist)
-      if (!job || job.status === "Draft") {
+      if (!job || job.deletedAt || job.status === "Draft") {
         return res.status(404).json({ message: "That job posting no longer exists" });
+      }
+      if (job.applicationFormType && job.applicationFormType !== "Normal") {
+        return res.status(400).json({ message: "Please use the application form for this position." });
       }
       // Closed jobs stay viewable but no longer take applications
       if (job.status === "Closed") {
@@ -1875,9 +1878,45 @@ const sessionEmail = async (req, res) => {
 
 }
 
+
+const escapeConfirmationText = (value) => String(value || "").replace(/[&<>"']/g, c => ({
+  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+}[c]));
+
+const sendEtmpdpConfirmation = async ({ email, fullName, program, specialization, attendanceAvailability }) => {
+  try {
+    const details = '<p>Specialization: ' + escapeConfirmationText(specialization) + '</p>' +
+      '<p>ETMPDP is primarily on-site. Practical activities and assessments may require physical attendance.</p>' +
+      (attendanceAvailability === "Constraints" ?
+        '<p>Your attendance constraints have been recorded for review. Hybrid or Remote participation requires approval and depends on your specialization’s practical requirements.</p>' : '');
+    const html = buildEtmpdpConfirmationEmail({
+      fullName: escapeConfirmationText(fullName), programLabel: program + " Programme"
+    }).replace('<p style="margin:0; font-family:Oxygen, Trebuchet MS, sans-serif; font-size:14px; color:#333333;">', details + '<p style="margin:0; font-family:Oxygen, Trebuchet MS, sans-serif; font-size:14px; color:#333333;">');
+    await transporter.sendMail({
+      from: EMAIL_FROM, to: email, subject: "We received your " + program + " application", html
+    });
+  } catch (error) {
+    console.error(program + " applicant confirmation failed:", error.message);
+  }
+};
+
+const validateAttendance = (body) => {
+  const clean = (v) => typeof v === "string" ? v.trim() : "";
+  const attendanceAvailability = clean(body?.attendanceAvailability);
+  if (!["Available", "Constraints"].includes(attendanceAvailability)) return null;
+  if (attendanceAvailability === "Available") return { attendanceAvailability };
+  const attendanceConstraints = clean(body.attendanceConstraints);
+  const attendanceDays = clean(body.attendanceDays);
+  const attendanceLocation = clean(body.attendanceLocation);
+  if (!attendanceConstraints || attendanceConstraints.length > 1000 || !attendanceDays || attendanceDays.length > 200 || !attendanceLocation || attendanceLocation.length > 200) return null;
+  return { attendanceAvailability, attendanceConstraints, attendanceDays, attendanceLocation };
+};
+
 const emptdpEmail = async (req, res) => {
 
-  const { fullName, email, location, areaOfInterest, statement, phone, qualification, residentialInterest } = req.body
+  const attendance = validateAttendance(req.body);
+  if (!attendance) return res.status(400).json({ message: "Please complete the attendance questions." });
+  const { fullName, email, location, areaOfInterest, statement, phone, qualification, residentialInterest, graduateStatus } = req.body
   console.log('Received body: ', req.body)
   const residentialDisplay = (residentialInterest && residentialInterest.trim()) || "Not specified"
 
@@ -1895,6 +1934,9 @@ const emptdpEmail = async (req, res) => {
   }
   if (!areaOfInterest) {
     return res.status(400).send("areaOfInterest is required")
+  }
+  if (!graduateStatus) {
+    return res.status(400).send("graduateStatus is required")
   }
   if (!statement) {
     return res.status(400).send("statement is required")
@@ -1918,10 +1960,12 @@ const emptdpEmail = async (req, res) => {
   // notification email never loses the submission or its CV.
   let application;
   try {
+    if (req.body.jobId !== undefined) return res.status(400).json({ message: "Please use the job application form." });
     const cv_url = await uploadBufferToCloudinary(file.buffer);
     application = await EtmpdpApplication.create({
       program: "Core",
-      fullName, email, phone, location, qualification, statement, areaOfInterest,
+      ...attendance,
+      fullName, email, phone, location, qualification, statement, areaOfInterest, graduateStatus, 
       residentialInterest: (residentialInterest || "").trim(),
       cv_url,
     });
@@ -2046,7 +2090,7 @@ const emptdpEmail = async (req, res) => {
                       style="mso-table-lspace:0pt; mso-table-rspace:0pt; margin-bottom:4px;">
                       <tbody><tr>
                         <td width="50%" style="padding: 12px 12px 12px 0; vertical-align:top; border-bottom:1px solid #eeeeee;">
-                          <p style="margin:0 0 3px; font-family: Oxygen, Trebuchet MS, sans-serif; font-size:10px; font-weight:700; color:#1a3a6b; text-transform:uppercase; letter-spacing:1px;">Area of Interest</p>
+                          <p style="margin:0 0 3px; font-family: Oxygen, Trebuchet MS, sans-serif; font-size:10px; font-weight:700; color:#1a3a6b; text-transform:uppercase; letter-spacing:1px;">Specialization</p>
                           <p style="margin:0;">
                             <span style="display:inline-block; background-color:#fdeef0; color:#11253d; font-family: Oxygen, Trebuchet MS, sans-serif; font-size:13px; font-weight:600; padding:4px 10px; border-radius:20px;">${areaOfInterest}</span>
                           </p>
@@ -2138,17 +2182,7 @@ const emptdpEmail = async (req, res) => {
       console.error("Error sending email:", error);
     }
 
-    // Applicant confirmation disabled — team doesn't want applicants emailed for this program.
-    // try {
-    //   await transporter.sendMail({
-    //     from: EMAIL_FROM,
-    //     to: email,
-    //     subject: "We've received your training application — Elonatech",
-    //     html: buildEtmpdpConfirmationEmail({ fullName, programLabel: `${areaOfInterest} Training Programme` }),
-    //   });
-    // } catch (error) {
-    //   console.error("ETMPDP (Regular) applicant confirmation email error:", error);
-    // }
+    await sendEtmpdpConfirmation({ email, fullName, program: "ETMPDP Core", specialization: areaOfInterest, attendanceAvailability: attendance.attendanceAvailability });
 
     // Residential Experience — acknowledge interest only when the applicant opted in.
     if (wantsResidential(residentialInterest)) {
@@ -2169,6 +2203,8 @@ const emptdpEmail = async (req, res) => {
 const igniteEmail = async (req, res) => {
 
   try {
+    const attendance = validateAttendance(req.body);
+    if (!attendance) return res.status(400).json({ message: "Please complete the attendance questions." });
     const { fullName, email, location, specialization, programTrack, statement, phone, qualification, residentialInterest } = req.body
     console.log('Received body: ', req.body)
     const residentialDisplay = (residentialInterest && residentialInterest.trim()) || "Not specified"
@@ -2210,6 +2246,8 @@ const igniteEmail = async (req, res) => {
       return res.status(400).json({ message: "No File Received" });
     }
 
+    if (req.body.jobId !== undefined) return res.status(400).json({ message: "Please use the job application form." });
+
     // Upload CV (+ optional Siwes letter) and persist FIRST, so a failed email
     // never loses the application or its files.
     let application;
@@ -2220,6 +2258,7 @@ const igniteEmail = async (req, res) => {
         : undefined;
       application = await EtmpdpApplication.create({
         program: "Ignite",
+        ...attendance,
         fullName, email, phone, location, qualification, statement, specialization, programTrack,
         residentialInterest: (residentialInterest || "").trim(),
         cv_url, siwesLetter_url,
@@ -2432,17 +2471,7 @@ const igniteEmail = async (req, res) => {
       console.error("Ignite email error:", error);
     }
 
-    // Applicant confirmation disabled — team doesn't want applicants emailed for this program.
-    // try {
-    //   await transporter.sendMail({
-    //     from: EMAIL_FROM,
-    //     to: email,
-    //     subject: "We've received your ETMPDP Ignite application — Elonatech",
-    //     html: buildEtmpdpConfirmationEmail({ fullName, programLabel: "ETMPDP Ignite Programme" }),
-    //   });
-    // } catch (error) {
-    //   console.error("Ignite applicant confirmation email error:", error);
-    // }
+    await sendEtmpdpConfirmation({ email, fullName, program: "ETMPDP Ignite", specialization: specialization, attendanceAvailability: attendance.attendanceAvailability });
 
     // Residential Experience — acknowledge interest only when the applicant opted in.
     if (wantsResidential(residentialInterest)) {
@@ -2707,4 +2736,93 @@ const residentialEmail = async (req, res) => {
 };
 
 
-module.exports = { jobEmail, quoteEmail, consultEmail, contactEmail, checkoutEmail, retainerEmail, sessionEmail, reasonContactEmail, emptdpEmail, igniteEmail, residentialEmail }
+
+const describeJobEmailFailure = (error) => {
+  const message = String(error?.message || "");
+  const status = message.match(/Brevo API (\d{3})/i)?.[1];
+  if (message.includes("BREVO_API_KEY is not set")) return "Brevo API key is missing.";
+  if (status === "401" || status === "403") return "Brevo rejected the API credentials or permissions.";
+  if (status === "429") return "Brevo rate limit reached.";
+  if (status === "400" && /email is not valid in to/i.test(message)) return "Brevo rejected the applicant email address.";
+  if (status === "400") return "Brevo rejected the message. Check the sender and recipient addresses.";
+  if (status) return "Brevo returned HTTP " + status + ".";
+  return "Could not reach the email service. Check the server logs.";
+};
+
+const etmpdpJobEmail = async (req, res) => {
+  try {
+    const fields = ["fullName", "email", "phone", "location", "qualification", "graduateStatus", "specialization", "statement", "jobId"];
+    const values = {};
+    for (const field of fields) {
+      if (typeof req.body?.[field] !== "string" || !req.body[field].trim()) {
+        return res.status(400).json({ message: "All application fields are required." });
+      }
+      values[field] = req.body[field].trim();
+    }
+    const { fullName, email, phone, location, qualification, graduateStatus, specialization, statement, jobId } = values;
+    if (!/^[^\s@]+@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})$/i.test(email)) {
+      return res.status(400).json({ message: "Please enter a valid email address." });
+    }
+    if (statement.length < 50 || statement.length > 1000 ||
+        !/^[0-9a-fA-F]{24}$/.test(jobId) || fullName.length > 200 || phone.length > 30 ||
+        location.length > 200 || qualification.length > 100 || graduateStatus.length > 100 || specialization.length > 200) {
+      return res.status(400).json({ message: "Please check your application details." });
+    }
+    if (req.fileValidationError || !req.file || req.file.mimetype !== "application/pdf" || req.file.size > 15 * 1024 * 1024) {
+      return res.status(400).json({ message: "Please upload a PDF CV of up to 15 MB." });
+    }
+    const job = await Job.findOne({
+      _id: jobId, status: "Active",
+      deletedAt: null, applicationFormType: { $in: ["Etmpdp", "EtmpdpCore", "EtmpdpIgnite"] },
+    }).select("_id title").lean();
+    if (!job) return res.status(400).json({ message: "This ETMPDP job is unavailable." });
+
+    const cv_url = await uploadBufferToCloudinary(req.file.buffer, "job-applications");
+    const [firstname, ...lastNames] = fullName.split(/\s+/);
+    const application = await JobApplication.create({
+      job: job._id, jobTitle: job.title, applicationFormType: "Etmpdp",
+      fullName, firstname, lastname: lastNames.join(" "), email, number: phone,
+      address: location, qualification, graduateStatus, specialization, statement, cv_url,
+    });
+    try {
+      await Notification.create({
+        type: "NEW_JOB_APPLICATION",
+        message: fullName + " applied for " + job.title,
+        link: "/dashboard/job-applications?id=" + application._id,
+        relatedId: application._id,
+      });
+    } catch (error) {
+      console.error("Job application notification error:", error);
+    }
+    let emailAccepted = false;
+    try {
+      await transporter.sendMail({
+        from: EMAIL_FROM, to: email, bcc: ["recruitment@elonatech.com.ng"],
+        subject: "Job application received",
+        html: "<p>We have received your application. Thank you for applying.</p>",
+      });
+      emailAccepted = true;
+    } catch (error) {
+      const emailDeliveryError = describeJobEmailFailure(error);
+      console.error("ETMPDP job email error:", emailDeliveryError);
+      try {
+        await JobApplication.updateOne({ _id: application._id }, { $set: { emailDeliveryError } });
+      } catch (saveError) {
+        console.error("Could not save job email failure status:", saveError.message);
+      }
+    }
+    if (emailAccepted) {
+      try {
+        await JobApplication.updateOne({ _id: application._id }, { $set: { emailSent: true }, $unset: { emailDeliveryError: 1 } });
+      } catch (saveError) {
+        console.error("Email accepted but status could not be saved:", saveError.message);
+      }
+    }
+    return res.json({ status: "success", message: "Application submitted successfully" });
+  } catch (error) {
+    console.error("ETMPDP job application error:", error);
+    return res.status(500).json({ message: "Could not submit application. Please try again." });
+  }
+};
+
+module.exports = { etmpdpJobEmail, jobEmail, quoteEmail, consultEmail, contactEmail, checkoutEmail, retainerEmail, sessionEmail, reasonContactEmail, emptdpEmail, igniteEmail, residentialEmail }

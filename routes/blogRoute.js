@@ -182,21 +182,21 @@ router.get("/admin/:id", verifyToken, blogController.getBlogByIdAdmin);
 // post shows up promptly once its publishAt time passes, long enough to
 // still absorb repeat traffic. Single-post detail pages change far less
 // often, so those stay at the longer 5-minute cache below.
-router.get("/trends", cache(60), blogController.getTrends);
-router.get("/news", cache(60), blogController.getNews);
-router.get("/info", cache(60), blogController.getInfo);
-router.get("/editorial", cache(60), blogController.getEditorial);
-router.get("/", cache(60), blogController.getBlogs);
+router.get("/trends", blogController.getTrends);
+router.get("/news", blogController.getNews);
+router.get("/info", blogController.getInfo);
+router.get("/editorial", blogController.getEditorial);
+router.get("/", blogController.getBlogs);
 
 // Individual post caches — 5 minutes
-router.get("/:id", cache(300), blogController.getBlogId);
-router.get("/news/:id", cache(300), blogController.getNewsById);
-router.get("/trends/:id", cache(300), blogController.getTrendsById);
-router.get("/info/:id", cache(300), blogController.getInfoById);
-router.get("/editorial/:id", cache(300), blogController.getEditorialById);
+router.get("/:id", blogController.getBlogId);
+router.get("/news/:id", blogController.getNewsById);
+router.get("/trends/:id", blogController.getTrendsById);
+router.get("/info/:id", blogController.getInfoById);
+router.get("/editorial/:id", blogController.getEditorialById);
 
 router.post("/create", verifyToken, storage.single("cloudinary_image"), validate(createBlogSchema), blogController.createBlog);
 router.put("/update/:id", verifyToken, storage.single("cloudinary_image"), validate(updateBlogSchema), blogController.updateBlogId);
-router.delete("/:id", verifyToken, blogController.deleteBlogId);
+router.delete("/:id", verifyToken, (req, res) => { req.params.type = "blogs"; return require("../controller/trashController").move(req, res); });
 
 module.exports = router;

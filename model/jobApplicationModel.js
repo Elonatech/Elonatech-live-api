@@ -2,6 +2,8 @@ const mongoose = require("mongoose");
 
 const jobApplicationSchema = new mongoose.Schema(
   {
+    deletedAt: { type: Date, default: null, index: true },
+    trashExpiresAt: { type: Date },
     job: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Job",
@@ -12,8 +14,14 @@ const jobApplicationSchema = new mongoose.Schema(
     // reads correctly even if the posting is later edited or deleted.
     jobTitle: { type: String },
 
+    applicationFormType: { type: String, enum: ["Normal", "Etmpdp"], default: "Normal" },
+    fullName: { type: String },
     firstname: { type: String, required: true },
-    lastname: { type: String, required: true },
+    lastname: { type: String, required: function () { return this.applicationFormType !== "Etmpdp"; } },
+    qualification: { type: String },
+    graduateStatus: { type: String },
+    specialization: { type: String },
+    statement: { type: String },
     email: { type: String, required: true },
     number: { type: String, required: true },
     gender: { type: String },
@@ -39,6 +47,7 @@ const jobApplicationSchema = new mongoose.Schema(
     },
 
     emailSent: { type: Boolean, default: false },
+    emailDeliveryError: { type: String },
   },
   { timestamps: true }
 );

@@ -3,6 +3,8 @@ const slugify = require("slugify");
 
 const jobSchema = new mongoose.Schema(
   {
+    deletedAt: { type: Date, default: null, index: true },
+    trashExpiresAt: { type: Date },
     title: {
       type: String,
       required: true
@@ -14,6 +16,12 @@ const jobSchema = new mongoose.Schema(
 
     numberOfOpenings: {
       type: Number
+    },
+
+    applicationFormType: {
+      type: String,
+      enum: ["Normal", "Etmpdp", "EtmpdpCore", "EtmpdpIgnite"],
+      default: "Normal",
     },
 
     employmentType: {

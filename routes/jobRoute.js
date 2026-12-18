@@ -11,6 +11,6 @@ router.get("/:id", jobController.getJobById);
 
 router.post("/", verifyToken, validate(createJobSchema), jobController.createJob);
 router.patch("/:id", verifyToken, validate(updateJobSchema), jobController.updateJob);
-router.delete("/:id", verifyToken, jobController.deleteJob);
+router.delete("/:id", verifyToken, (req, res) => { req.params.type = "jobs"; return require("../controller/trashController").move(req, res); });
 
 module.exports = router;

@@ -1,5 +1,6 @@
 const Job = require("../model/jobModel");
 const JobApplication = require("../model/jobApplicationModel");
+const EtmpdpApplication = require("../model/etmpdpApplicationModel");
 const logger = require("../lib/logger");
 const logAudit = require("../lib/logAudit");
 
@@ -68,12 +69,13 @@ const deriveStructuredFields = (html) => {
 // POST /api/v1/jobs — create a new job posting
 const createJob = async (req, res) => {
   try {
-    const { title, location, numberOfOpenings, employmentType, workplaceType, jobLevel, minimumQualification, jobSummary, jobDescription, responsibilities, requirements, benefits, status, hiringTimeline } = req.body;
+    const { applicationFormType, title, location, numberOfOpenings, employmentType, workplaceType, jobLevel, minimumQualification, jobSummary, jobDescription, responsibilities, requirements, benefits, status, hiringTimeline } = req.body;
 
     const finalJobSummary = jobSummary?.trim() || deriveJobSummary(jobDescription);
     const extracted = deriveStructuredFields(jobDescription);
 
     const job = await Job.create({
+      applicationFormType,
       title,
       location: location ?? extracted.location,
       numberOfOpenings: numberOfOpenings ?? extracted.numberOfOpenings,
@@ -114,7 +116,7 @@ const JOB_STATUSES = ["Active", "Draft", "Closed"];
 // ?page=&limit= (defaults to page 1, 50 per page).
 const getAllJobsAdmin = async (req, res) => {
   try {
-    const filter = {};
+    const filter = { deletedAt: null };
     if (req.query.status && JOB_STATUSES.includes(req.query.status)) {
       filter.status = req.query.status;
     }
@@ -133,8 +135,12 @@ const getAllJobsAdmin = async (req, res) => {
 
     const jobsWithCounts = await Promise.all(
       jobs.map(async (job) => {
-        const applicationCount = await JobApplication.countDocuments({ job: job._id });
-        return { ...job, applicationCount };
+        const [normalApplicationCount, etmpdpApplicationCount] = await Promise.all([
+          JobApplication.countDocuments({ job: job._id, deletedAt: null }),
+          EtmpdpApplication.countDocuments({ job: job._id }),
+        ]);
+        return { ...job, normalApplicationCount, etmpdpApplicationCount,
+          applicationCount: normalApplicationCount + etmpdpApplicationCount };
       })
     );
 
@@ -155,7 +161,7 @@ const getAllJobsAdmin = async (req, res) => {
 // GET /api/v1/jobs — public list, Active postings only
 const getActiveJobs = async (req, res) => {
   try {
-    const jobs = await Job.find({ status: "Active" }).sort({ createdAt: -1 });
+    const jobs = await Job.find({ status: "Active", deletedAt: null }).sort({ createdAt: -1 });
     return res.status(200).json({ success: true, jobs });
   } catch (error) {
     logger.error("Get active jobs error", { error });
@@ -174,7 +180,7 @@ const getJobById = async (req, res) => {
       ? await Job.findById(identifier)
       : await Job.findOne({ slug: identifier });
 
-    if (!job || job.status === "Draft") return res.status(404).json({ message: "Job not found" });
+    if (!job || job.deletedAt || job.status === "Draft") return res.status(404).json({ message: "Job not found" });
     return res.status(200).json({ success: true, job });
   } catch (error) {
     logger.error("Get job by id error", { error });
@@ -186,9 +192,10 @@ const getJobById = async (req, res) => {
 const updateJob = async (req, res) => {
   try {
     const job = await Job.findById(req.params.id);
-    if (!job) return res.status(404).json({ message: "Job not found" });
+    if (!job || job.deletedAt) return res.status(404).json({ message: "Job not found" });
 
-    const { title, location, employmentType, numberOfOpenings, workplaceType, jobLevel, minimumQualification, jobSummary, jobDescription, responsibilities, requirements, benefits, status, hiringTimeline } = req.body;
+    const { applicationFormType, title, location, employmentType, numberOfOpenings, workplaceType, jobLevel, minimumQualification, jobSummary, jobDescription, responsibilities, requirements, benefits, status, hiringTimeline } = req.body;
+    if (applicationFormType !== undefined) job.applicationFormType = applicationFormType;
     if (title !== undefined) job.title = title;
 
     const extracted = jobDescription !== undefined ? deriveStructuredFields(jobDescription) : {};
@@ -246,25 +253,9 @@ const updateJob = async (req, res) => {
 };
 
 // DELETE /api/v1/jobs/:id
-const deleteJob = async (req, res) => {
-  try {
-    const job = await Job.findById(req.params.id);
-    if (!job) return res.status(404).json({ message: "Job not found" });
-
-    const title = job.title;
-    await job.deleteOne();
-
-    await logAudit({
-      action: "DELETE_JOB",
-      performedBy: { id: req.user.id, name: req.user.name, email: req.user.email },
-      details: `Deleted job posting: "${title}"`,
-    });
-
-    return res.status(200).json({ success: true, message: "Job deleted successfully" });
-  } catch (error) {
-    logger.error("Delete job error", { error });
-    return res.status(500).json({ message: "Server Error" });
-  }
+const deleteJob = (req, res) => {
+  req.params.type = "jobs";
+  return require("./trashController").move(req, res);
 };
 
 module.exports = {

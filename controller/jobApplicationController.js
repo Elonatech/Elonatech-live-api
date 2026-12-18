@@ -16,7 +16,7 @@ const SORTABLE_FIELDS = ["createdAt", "firstname", "lastname", "status"];
 // applicants would load them all in a single request.
 const getAllApplications = async (req, res) => {
   try {
-    const filter = {};
+    const filter = { deletedAt: null };
     if (req.query.job) filter.job = req.query.job;
     if (req.query.status && APPLICATION_STATUSES.includes(req.query.status)) {
       filter.status = req.query.status;
@@ -58,7 +58,7 @@ const getApplicationById = async (req, res) => {
   try {
     const application = await JobApplication.findById(req.params.id)
       .populate("job", "title location employmentType status");
-    if (!application) return res.status(404).json({ message: "Application not found" });
+    if (!application || application.deletedAt) return res.status(404).json({ message: "Application not found" });
     return res.status(200).json({ success: true, application });
   } catch (error) {
     logger.error("Get job application by id error", { error });
@@ -74,12 +74,12 @@ const updateApplicationStatus = async (req, res) => {
       return res.status(400).json({ message: `Status must be one of: ${APPLICATION_STATUSES.join(", ")}` });
     }
 
-    const application = await JobApplication.findByIdAndUpdate(
-      req.params.id,
+    const application = await JobApplication.findOneAndUpdate(
+      { _id: req.params.id, deletedAt: null },
       { status },
       { new: true }
     );
-    if (!application) return res.status(404).json({ message: "Application not found" });
+    if (!application || application.deletedAt) return res.status(404).json({ message: "Application not found" });
 
     return res.status(200).json({ success: true, message: "Application status updated", data: application });
   } catch (error) {
@@ -89,15 +89,9 @@ const updateApplicationStatus = async (req, res) => {
 };
 
 // DELETE /api/v1/job-applications/:id
-const deleteApplication = async (req, res) => {
-  try {
-    const application = await JobApplication.findByIdAndDelete(req.params.id);
-    if (!application) return res.status(404).json({ message: "Application not found" });
-    return res.status(200).json({ success: true, message: "Application deleted successfully" });
-  } catch (error) {
-    logger.error("Delete job application error", { error });
-    return res.status(500).json({ message: "Server Error" });
-  }
+const deleteApplication = (req, res) => {
+  req.params.type = "applications";
+  return require("./trashController").move(req, res);
 };
 
 module.exports = {
