@@ -2774,8 +2774,13 @@ const etmpdpJobEmail = async (req, res) => {
         (programTrack?.length || 0) > 200 || (academicStatus?.length || 0) > 100 || specialization.length > 200) {
       return res.status(400).json({ message: "Please check your application details." });
     }
-    if (req.fileValidationError || !req.file || req.file.mimetype !== "application/pdf" || req.file.size > 15 * 1024 * 1024) {
+    const file = req.files?.file?.[0] || req.file;
+    const siwesLetter = req.files?.siwesLetter?.[0];
+    if (req.fileValidationError || !file || file.mimetype !== "application/pdf" || file.size > 15 * 1024 * 1024) {
       return res.status(400).json({ message: "Please upload a PDF CV of up to 15 MB." });
+    }
+    if (siwesLetter && (programPath !== "Ignite" || !["application/pdf", "image/jpeg"].includes(siwesLetter.mimetype) || siwesLetter.size > 15 * 1024 * 1024)) {
+      return res.status(400).json({ message: "Siwes letters are available for Ignite only and must be PDF or JPEG up to 15 MB." });
     }
     const job = await Job.findOne({
       _id: jobId, status: "Active",
@@ -2783,12 +2788,13 @@ const etmpdpJobEmail = async (req, res) => {
     }).select("_id title").lean();
     if (!job) return res.status(400).json({ message: "This ETMPDP job is unavailable." });
 
-    const cv_url = await uploadBufferToCloudinary(req.file.buffer, "job-applications");
+    const cv_url = await uploadBufferToCloudinary(file.buffer, "job-applications");
+    const siwesLetter_url = siwesLetter ? await uploadBufferToCloudinary(siwesLetter.buffer, "job-applications") : undefined;
     const [firstname, ...lastNames] = fullName.split(/\s+/);
     const application = await JobApplication.create({
       job: job._id, jobTitle: job.title, applicationFormType: "Etmpdp",
       fullName, firstname, lastname: lastNames.join(" "), email, number: phone,
-      address: location, programPath, qualification, graduateStatus, programTrack, academicStatus, specialization, statement, cv_url,
+      address: location, programPath, qualification, graduateStatus, programTrack, academicStatus, specialization, statement, cv_url, siwesLetter_url,
     });
     try {
       await Notification.create({

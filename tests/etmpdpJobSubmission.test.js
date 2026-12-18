@@ -109,3 +109,18 @@ test("requires the selected path's fields", async () => {
   expect(res.status).toHaveBeenCalledWith(400);
   expect(Job.findOne).not.toHaveBeenCalled();
 });
+
+test("saves an optional Siwes letter for Ignite", async () => {
+  Job.findOne.mockReturnValue({ select: () => ({ lean: async () => ({ _id: id, title: "Analyst" }) }) });
+  JobApplication.create.mockResolvedValue({ _id: "application" });
+  const res = response();
+  await etmpdpJobEmail({ body: { ...body, programPath: "Ignite", programTrack: "Foundation", academicStatus: "Currently on SIWES" }, files: { file: [file], siwesLetter: [{ ...file, mimetype: "image/jpeg" }] } }, res);
+  expect(JobApplication.create).toHaveBeenCalledWith(expect.objectContaining({ programPath: "Ignite", siwesLetter_url: "https://example.com/cv.pdf" }));
+  expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ status: "success" }));
+});
+test("rejects a Siwes letter for Core", async () => {
+  const res = response();
+  await etmpdpJobEmail({ body, files: { file: [file], siwesLetter: [file] } }, res);
+  expect(res.status).toHaveBeenCalledWith(400);
+  expect(JobApplication.create).not.toHaveBeenCalled();
+});

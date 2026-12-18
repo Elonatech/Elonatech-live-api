@@ -38,6 +38,7 @@ const jobApplicationSchema = new mongoose.Schema(
     // admin's review workflow and has its own enum.
     employmentStatus: { type: String },
 
+    siwesLetter_url: { type: String },
     cv_url: {
       type: String,
       required: true
