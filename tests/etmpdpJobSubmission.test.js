@@ -14,7 +14,7 @@ const Job = require("../model/jobModel");
 const JobApplication = require("../model/jobApplicationModel");
 const { etmpdpJobEmail } = require("../utils/email");
 const id = "507f1f77bcf86cd799439011";
-const body = { jobId: id, fullName: "Ada Obi", email: "ada@example.com", phone: "08012345678",
+const body = { programPath: "Core", jobId: id, fullName: "Ada Obi", email: "ada@example.com", phone: "08012345678",
   location: "Lagos", qualification: "HND", graduateStatus: "Fresh Graduate",
   specialization: "Software Engineering", statement: "A".repeat(60) };
 const file = { buffer: Buffer.from("%PDF-1.4"), mimetype: "application/pdf", size: 8 };
@@ -41,7 +41,7 @@ test("saves a verified ETMPDP posting in job applications", async () => {
   expect(JobApplication.create).toHaveBeenCalledWith(expect.objectContaining({
     job: id, jobTitle: "Analyst", applicationFormType: "Etmpdp", fullName: "Ada Obi",
     firstname: "Ada", lastname: "Obi", specialization: "Software Engineering",
-    graduateStatus: "Fresh Graduate", cv_url: "https://example.com/cv.pdf",
+    programPath: "Core", graduateStatus: "Fresh Graduate", cv_url: "https://example.com/cv.pdf",
   }));
   expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ status: "success" }));
   expect(JSON.parse(global.fetch.mock.calls[0][1].body).htmlContent).toBeTruthy();
@@ -87,5 +87,25 @@ test("rejects a one-letter email suffix before saving", async () => {
   await etmpdpJobEmail({ body: { ...body, email: "tesyt@hgfc.b" }, file }, res);
   expect(res.status).toHaveBeenCalledWith(400);
   expect(res.json).toHaveBeenCalledWith({ message: "Please enter a valid email address." });
+  expect(Job.findOne).not.toHaveBeenCalled();
+});
+
+test("saves Ignite track and academic status without Core fields", async () => {
+  Job.findOne.mockReturnValue({ select: () => ({ lean: async () => ({ _id: id, title: "Analyst" }) }) });
+  JobApplication.create.mockResolvedValue({ _id: "application" });
+  const res = response();
+  await etmpdpJobEmail({ body: { ...body, programPath: "Ignite", qualification: undefined,
+    graduateStatus: undefined, programTrack: "Not Sure Yet", academicStatus: "Final Year Student" }, file }, res);
+  expect(JobApplication.create).toHaveBeenCalledWith(expect.objectContaining({
+    programPath: "Ignite", programTrack: "Not Sure Yet", academicStatus: "Final Year Student",
+    qualification: undefined, graduateStatus: undefined,
+  }));
+  expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ status: "success" }));
+});
+
+test("requires the selected path's fields", async () => {
+  const res = response();
+  await etmpdpJobEmail({ body: { ...body, programPath: "Ignite" }, file }, res);
+  expect(res.status).toHaveBeenCalledWith(400);
   expect(Job.findOne).not.toHaveBeenCalled();
 });

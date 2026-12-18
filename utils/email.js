@@ -2751,7 +2751,12 @@ const describeJobEmailFailure = (error) => {
 
 const etmpdpJobEmail = async (req, res) => {
   try {
-    const fields = ["fullName", "email", "phone", "location", "qualification", "graduateStatus", "specialization", "statement", "jobId"];
+    const programPath = req.body?.programPath;
+    if (!["Core", "Ignite"].includes(programPath)) {
+      return res.status(400).json({ message: "Please select Core or Ignite." });
+    }
+    const fields = ["fullName", "email", "phone", "location", "specialization", "statement", "jobId",
+      ...(programPath === "Core" ? ["qualification", "graduateStatus"] : ["programTrack", "academicStatus"])];
     const values = {};
     for (const field of fields) {
       if (typeof req.body?.[field] !== "string" || !req.body[field].trim()) {
@@ -2759,13 +2764,14 @@ const etmpdpJobEmail = async (req, res) => {
       }
       values[field] = req.body[field].trim();
     }
-    const { fullName, email, phone, location, qualification, graduateStatus, specialization, statement, jobId } = values;
+    const { fullName, email, phone, location, qualification, graduateStatus, specialization, statement, jobId, programTrack, academicStatus } = values;
     if (!/^[^\s@]+@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})$/i.test(email)) {
       return res.status(400).json({ message: "Please enter a valid email address." });
     }
     if (statement.length < 50 || statement.length > 1000 ||
         !/^[0-9a-fA-F]{24}$/.test(jobId) || fullName.length > 200 || phone.length > 30 ||
-        location.length > 200 || qualification.length > 100 || graduateStatus.length > 100 || specialization.length > 200) {
+        location.length > 200 || (qualification?.length || 0) > 100 || (graduateStatus?.length || 0) > 100 ||
+        (programTrack?.length || 0) > 200 || (academicStatus?.length || 0) > 100 || specialization.length > 200) {
       return res.status(400).json({ message: "Please check your application details." });
     }
     if (req.fileValidationError || !req.file || req.file.mimetype !== "application/pdf" || req.file.size > 15 * 1024 * 1024) {
@@ -2782,7 +2788,7 @@ const etmpdpJobEmail = async (req, res) => {
     const application = await JobApplication.create({
       job: job._id, jobTitle: job.title, applicationFormType: "Etmpdp",
       fullName, firstname, lastname: lastNames.join(" "), email, number: phone,
-      address: location, qualification, graduateStatus, specialization, statement, cv_url,
+      address: location, programPath, qualification, graduateStatus, programTrack, academicStatus, specialization, statement, cv_url,
     });
     try {
       await Notification.create({
